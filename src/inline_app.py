@@ -80,9 +80,22 @@ class InlineController(NSObject):
         self.status = menu.addItemWithTitle_action_keyEquivalent_("等待微信", None, "")
         self.pause = menu.addItemWithTitle_action_keyEquivalent_("暂停标签", "pauseTags:", "")
         self.pause.setTarget_(self)
+        menu.addItemWithTitle_action_keyEquivalent_("屏幕录制权限…", "permissionSettings:", "").setTarget_(self)
         menu.addItemWithTitle_action_keyEquivalent_("校准区域…", "calibrate:", "").setTarget_(self)
         menu.addItemWithTitle_action_keyEquivalent_("退出气泡标签", "terminate:", "q").setTarget_(A.NSApp())
         self.item.setMenu_(menu)
+
+    def permissionSettings_(self, sender):
+        url = A.NSURL.URLWithString_("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+        A.NSWorkspace.sharedWorkspace().openURL_(url)
+
+    @objc.python_method
+    def report(self, message):
+        if message != self.status.title():
+            self.status.setTitle_(message)
+            blocked = message.startswith(("请开启", "窗口尺寸", "读取失败", "判断失败", "未找到"))
+            self.item.button().setTitle_("J!" if blocked else "J·")
+            print("[气泡标签]", message, flush=True)
 
     @objc.python_method
     def reset(self, status):
@@ -91,7 +104,7 @@ class InlineController(NSObject):
         self.keys = {}
         self.next_read = 0
         self.panel.orderOut_(None)
-        self.status.setTitle_(status)
+        self.report(status)
 
     def pauseTags_(self, sender):
         self.paused = not self.paused
@@ -120,12 +133,20 @@ class InlineController(NSObject):
     def follow(self):
         if self.paused or self.calibrating:
             return False
-        win = None
-        if getattr(frontmost_app(), "key", None) == "wechat":
-            win = perception.find_wechat_window(self.window.wid if self.window else None)
-        if not win:
+        if getattr(frontmost_app(), "key", None) != "wechat":
             if self.window:
                 self.reset("等待微信")
+            return False
+        # macOS hides window titles until the first screen recording grant.
+        if not perception.screen_capture_ok():
+            self.reset("请开启屏幕录制权限")
+            if not self.asked:
+                self.asked = True
+                perception.request_screen_capture()
+            return False
+        win = perception.find_wechat_window(self.window.wid if self.window else None)
+        if not win:
+            self.reset("未找到微信聊天窗口")
             return False
         if self.window and geometry(win) != geometry(self.window):
             self.reset("窗口变化")
@@ -144,12 +165,6 @@ class InlineController(NSObject):
         if self.reading or now < self.next_read:
             return
         self.next_read = now + .45
-        if not perception.screen_capture_ok():
-            self.reset("请开启屏幕录制权限")
-            if not self.asked:
-                self.asked = True
-                perception.request_screen_capture()
-            return
         try:
             region = Calibration.parse(self.region) if self.region else None
             if region and not region.matches(self.window):
@@ -214,7 +229,7 @@ class InlineController(NSObject):
                 self.history = None
         indices = [i for i,m in enumerate(messages) if m.side in ("them", "me")]
         self.keys = {indices[i]: k for i,k in targets(title, known, records, offset, self.limit)}
-        self.status.setTitle_("本地判断中…" if self.keys else "等待对方文字消息")
+        self.report("本地判断中…" if self.keys else "等待对方文字消息")
         self.paint()
 
     @objc.python_method
@@ -223,7 +238,7 @@ class InlineController(NSObject):
             return
         key = next((k for k in reversed(self.keys.values()) if k not in self.cache), None)
         if key is None:
-            self.status.setTitle_("本地判断完成")
+            self.report(f"本地判断完成，显示 {len(self.canvas.tags)} 组标签")
             return
         elapsed = now-self.changed
         if self.pending:
@@ -252,7 +267,7 @@ class InlineController(NSObject):
         if not self.follow() or key not in self.keys.values():
             return
         if pair is None:
-            self.status.setTitle_("判断失败，请检查本地模型")
+            self.report("判断失败，请检查本地模型")
             self.pending = True
             self.next_batch = time.monotonic()+10
             return
