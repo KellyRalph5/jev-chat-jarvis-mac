@@ -753,7 +753,8 @@ def read_conversation(max_messages: int = 12, previous_wid: int | None = None,
             on_change()
         result = read_calibrated(image, calibration, window, max_messages,
                                  capture_ms=capture_ms)
-        result["fingerprint"] = fingerprint
+        if on_change:
+            result["fingerprint"] = fingerprint
         return result
     from input_region import input_outline
     try:
