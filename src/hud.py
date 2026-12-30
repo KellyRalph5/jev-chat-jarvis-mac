@@ -1,4 +1,6 @@
-"""Floating HUD: a non-activating panel beside the chat app showing intent, risk and ranked replies.
+"""The fork launches InlineController from main(). Legacy HUD retained for upstream tests.
+
+Floating HUD: a non-activating panel beside the chat app showing intent, risk and ranked replies.
 
 Design notes
   * NSWindowStyleMaskNonactivatingPanel + floating level: the panel never steals focus
@@ -2871,28 +2873,10 @@ def main() -> None:  # pragma: no cover — GUI 启动粘合，只有真启动�
     app = AppKit.NSApplication.sharedApplication()
     app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyAccessory)
     app.setMainMenu_(build_edit_main_menu())
-    warn_if_no_generation_key()
-    controller = HudController.alloc().init()
-    # First line of every run: which backends are actually in play. Support requests
-    # always need it, and it proves the log is live before the first message arrives.
-    _base, _key, _model, _src, _api = load_credentials()
-    _log(f"启动 · 判断层 "
-         f"{'TypeSafe Jev' if userconfig.get('TYPESAFE_API_KEY') else '本地 decider-2b'}"
-         f" · 生成层 {(_base + ' / ' + _model) if _key else '未配置（候选区会是空的）'}"
-         + ("（内置默认）" if _src == BUILTIN_SOURCE else "")
-         + (" · YOLO 框开" if controller._show_boxes else ""))
-    if styles.REJECTED_TONES:
-        # the dropdown silently missing a tone the user typed is a support ticket; say
-        # why it was refused and what a passing description looks like, once, at startup
-        _log("自定义话术未加载 · " + "；".join(styles.REJECTED_TONES))
-    controller._show()
-    # #38: ask a brand-new user how to judge BEFORE warming — the choice lands in
-    # os.environ (and the env file), so the warm-up below honours it on this launch.
-    controller.maybeOnboard_(None)
-    # Warm the heavy one-off loads (Vision OCR, judge model) while the panel is idle, so
-    # the user's first message pays only steady-state costs. With TypeSafe Jev configured
-    # warm() is a no-op — the network path has nothing to load.
-    threading.Thread(target=controller._warm, daemon=True).start()
+    from inline_app import InlineController
+    controller = InlineController.alloc().init()
+    controller.setup((SETTLE_S, EARLY_SETTLE_S, STABLE_READS, MIN_GAP_S))
+    _log("启动 · 微信气泡标签 · 本地判断 · 回复生成关闭")
     timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
         FAST_TICK, controller, "tick:", None, True)
     AppKit.NSRunLoop.currentRunLoop().addTimer_forMode_(timer, AppKit.NSDefaultRunLoopMode)

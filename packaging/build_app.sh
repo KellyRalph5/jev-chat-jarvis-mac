@@ -17,7 +17,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/jev-jarvis.app"
-BUNDLE_ID="info.jevjarvis.app"
+BUNDLE_ID="info.jevjarvis.inline"
 
 # Every local install must include and exercise the capture recovery regressions.
 # Run before replacing the previous build so a failed check leaves it intact.
@@ -70,8 +70,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key>              <string>jev-chat-jarvis</string>
-    <key>CFBundleDisplayName</key>       <string>jev-chat-jarvis</string>
+    <key>CFBundleName</key>              <string>Jev Inline</string>
+    <key>CFBundleDisplayName</key>       <string>Jev Inline</string>
     <key>CFBundleIdentifier</key>        <string>${BUNDLE_ID}</string>
     <key>CFBundleVersion</key>           <string>${VERSION}</string>
     <key>JEVBuildRevision</key>          <string>${BUILD_REVISION}</string>
@@ -92,8 +92,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <!-- permission prompts are shown by the system; these strings explain why -->
     <key>NSScreenCaptureUsageDescription</key>
     <string>jev-chat-jarvis 需要读取聊天窗口的画面，才能在本地识别消息文字（不上传）。</string>
-    <key>NSAppleEventsUsageDescription</key>
-    <string>jev-chat-jarvis 需要把选中的回复粘贴到聊天输入框。</string>
 </dict>
 </plist>
 PLIST
@@ -189,7 +187,7 @@ xcrun clang -std=c11 -Os -Wall -Wextra -Werror \
     "$ROOT/packaging/launcher.c" -o "$APP/Contents/MacOS/jev-jarvis"
 
 echo "==> 生成图标"
-PY="$ROOT/.venv/bin/python"
+PY="${JEV_TEST_PYTHON:-$ROOT/.venv/bin/python}"
 # a clean release worktree has no .venv: build one from the lockfile instead of
 # falling through to a bare python3 (no pyobjc there, and the icon step fails muted)
 if ! [ -x "$PY" ] && command -v uv >/dev/null 2>&1; then

@@ -442,7 +442,7 @@ def warm_ocr() -> float:
 _FP_W, _FP_H = 128, 224
 
 
-def _fingerprint(image, input_top=None) -> bytes | None:
+def _fingerprint(image, input_top=None, left=CHAT_PANE_X_MIN) -> bytes | None:
     """The chat pane (title band down to just above the input box) as a small grayscale
     thumbnail; None when anything in the pipeline refuses.
 
@@ -462,8 +462,8 @@ def _fingerprint(image, input_top=None) -> bytes | None:
         # y=0 .. (1 - INPUT_AREA_Y_MIN) from the top.
         crop = Quartz.CGImageCreateWithImageInRect(
             image,
-            Quartz.CGRectMake(int(CHAT_PANE_X_MIN * w), 0,
-                              int((1.0 - CHAT_PANE_X_MIN) * w),
+            Quartz.CGRectMake(int(left * w), 0,
+                              int((1.0 - left) * w),
                               int((1.0 - INPUT_AREA_Y_MIN if input_top is None else input_top) * h)))
         cs = Quartz.CGColorSpaceCreateDeviceGray()
         buf = ctypes.create_string_buffer(_FP_W * _FP_H)
@@ -704,7 +704,8 @@ def read_calibrated(image, calibration, window, max_messages=12, capture_ms=0.0)
 
 
 def read_conversation(max_messages: int = 12, previous_wid: int | None = None,
-                      prev_fingerprint: bytes | None = None, prev_layout=None, calibration=None) -> dict:
+                      prev_fingerprint: bytes | None = None, prev_layout=None, calibration=None,
+                      on_change=None) -> dict:
     """One-shot read: find window -> capture -> OCR -> messages.
 
     Pass the previous call's "fingerprint" and an unchanged chat pane short-circuits
@@ -740,8 +741,20 @@ def read_conversation(max_messages: int = 12, previous_wid: int | None = None,
             return {"ok": True, "unchanged": False, "messages": [], "window": window,
                     "calibration_error": "窗口尺寸已改变，请重新校准消息区域。"}
         capture_ms = (time.perf_counter() - t0) * 1000
-        return read_calibrated(image, calibration, window, max_messages,
-                               capture_ms=capture_ms)
+        # Inline labels must disappear before slow OCR when the chat scrolls.
+        fingerprint = None
+        if on_change:
+            x, y, _, h = calibration.rect()
+            fingerprint = _fingerprint(image, y+h, x)
+            layout = (win.wid, win.w, win.h, calibration.serialize())
+            if layout == prev_layout and fingerprint is not None and fingerprint == prev_fingerprint:
+                return {"ok": True, "unchanged": True, "window": window,
+                        "messages": [], "fingerprint": fingerprint, "layout": layout}
+            on_change()
+        result = read_calibrated(image, calibration, window, max_messages,
+                                 capture_ms=capture_ms)
+        result["fingerprint"] = fingerprint
+        return result
     from input_region import input_outline
     try:
         outline = input_outline(image) if image is not None else None
@@ -776,6 +789,8 @@ def read_conversation(max_messages: int = 12, previous_wid: int | None = None,
     t_cap = time.perf_counter()
     if image is None:
         return {"ok": False, "error": "capture failed", "messages": []}
+    if on_change:
+        on_change()
     blocks = ocr_image(image, input_top=input_top)
     t_ocr = time.perf_counter()
 
